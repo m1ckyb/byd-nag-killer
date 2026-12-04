@@ -1196,7 +1196,7 @@ public class MainActivity extends Activity {
         LinearLayout wTxt = new LinearLayout(this);
         wTxt.setOrientation(LinearLayout.VERTICAL);
         wTxt.addView(text("Keep Wi-Fi on", 17, TEXT, true));
-        wTxt.addView(text("Re-enables Wi-Fi if CarPlay / Android Auto turns it off.", 14, SUB, false));
+        wTxt.addView(text("Turns Wi-Fi back on whenever it goes off while CarPlay or Android Auto is on.", 14, SUB, false));
         LinearLayout.LayoutParams wtp = new LinearLayout.LayoutParams(0, -2, 1f);
         wtp.rightMargin = dp(10);
         wRow.addView(wTxt, wtp);

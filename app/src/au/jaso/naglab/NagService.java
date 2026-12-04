@@ -288,7 +288,11 @@ public class NagService extends Service implements DmsClient.Listener {
     }
 
     static final String KEY_KEEP_WIFI = "keep_wifi_on";
+    private static final long WIFI_COOLDOWN_MS = 15_000L;
+    private static final long WIFI_FIGHT_WINDOW_MS = 60_000L;
     private static volatile long lastWifiEnableMs;
+    private static volatile int wifiFightCount;
+    private static volatile boolean wifiGaveUp;
 
     static boolean keepWifiOn(Context c) {
         return c.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_KEEP_WIFI, false);
@@ -296,15 +300,24 @@ public class NagService extends Service implements DmsClient.Listener {
 
     static void setKeepWifiOn(Context c, boolean on) {
         c.getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_KEEP_WIFI, on).apply();
+        wifiFightCount = 0;
+        wifiGaveUp = false;
         sync(c);
+    }
+
+    static void resetKeepWifiGuard() {
+        wifiFightCount = 0;
+        wifiGaveUp = false;
+        lastWifiEnableMs = 0;
     }
 
     /**
      * Re-enables Wi-Fi via local ADB (never prompting from background) only after Wi-Fi drops
-     * while CarPlay or Android Auto is active (#18). Leaves manual Wi-Fi toggles alone.
+     * while CarPlay or Android Auto is active (#18). Gives up until the next car start if Wi-Fi
+     * gets turned off again within 60 s twice in a row.
      */
     static void ensureWifiAfterProjectionDrop(final Context ctx) {
-        if (ctx == null || !keepWifiOn(ctx)) return;
+        if (ctx == null || !keepWifiOn(ctx) || wifiGaveUp) return;
         boolean wifiOff = false;
         try {
             android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager)
@@ -318,7 +331,18 @@ public class NagService extends Service implements DmsClient.Listener {
         }
         if (!wifiOff) return;
         long now = SystemClock.elapsedRealtime();
-        if (now - lastWifiEnableMs < 15_000L) return;
+        long sinceLast = lastWifiEnableMs == 0 ? Long.MAX_VALUE : now - lastWifiEnableMs;
+        if (sinceLast < WIFI_COOLDOWN_MS) return;
+        if (sinceLast < WIFI_FIGHT_WINDOW_MS) {
+            wifiFightCount++;
+            if (wifiFightCount >= 2) {
+                wifiGaveUp = true;
+                Log.w(TAG, "keep-wifi: Wi-Fi dropped again within 60 s twice -> giving up until next car start");
+                return;
+            }
+        } else {
+            wifiFightCount = 0;
+        }
         lastWifiEnableMs = now;
         final Context app = ctx.getApplicationContext();
         new Thread(() -> {
@@ -368,6 +392,7 @@ public class NagService extends Service implements DmsClient.Listener {
                     if (power != Integer.MIN_VALUE && power != AdasClient.POWER_ON_RAW) {
                         seatDone = false;
                         sunshadeDone = false;
+                        resetKeepWifiGuard();
                     }
                 });
                 return;
